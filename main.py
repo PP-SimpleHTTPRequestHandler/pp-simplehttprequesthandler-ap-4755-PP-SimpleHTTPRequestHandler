@@ -26,16 +26,115 @@ class SimpleHTTPRequestHandler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(content_length).decode('utf-8'))  # <--- Gets the data itself
 
     def do_GET(self):
-        self._set_response(418)
+        global USERS_LIST
+
+        if self.path == '/reset':
+            USERS_LIST = [
+                {
+                    "id": 1,
+                    "username": "theUser",
+                    "firstName": "John",
+                    "lastName": "James",
+                    "email": "john@email.com",
+                    "password": "12345",
+                }
+            ]
+            self._set_response(200, USERS_LIST)
+
+        elif self.path == '/users':
+            self._set_response(200, USERS_LIST)
+
+        elif self.path.startswith('/user/'):
+            username = self.path[len('/user/'):]
+            user = next((u for u in USERS_LIST if u['username'] == username), None)
+            if user:
+                self._set_response(200, user)
+            else:
+                self._set_response(400, {'error': 'User not found'})
 
     def do_POST(self):
-        self._set_response(418)
+        global USERS_LIST
+
+        try:
+            body = self._pars_body()
+        except Exception:
+            self._set_response(400, {})
+            return
+
+        def is_valid(user):
+            keys = {'id', 'username', 'firstName', 'lastName', 'email', 'password'}
+            return (isinstance(user, dict) and set(user.keys()) == keys and
+                    isinstance(user['id'], int) and
+                    all(isinstance(user[k], str) for k in keys - {'id'}))
+
+        if self.path == '/user':
+            if not is_valid(body):
+                self._set_response(400, {})
+                return
+            if any(u['id'] == body['id'] for u in USERS_LIST):
+                self._set_response(400, {})
+                return
+            USERS_LIST.append(body)
+            self._set_response(201, body)
+
+        elif self.path == '/user/createWithList':
+            if not isinstance(body, list) or not all(is_valid(u) for u in body):
+                self._set_response(400, {})
+                return
+            existing_ids = {u['id'] for u in USERS_LIST}
+            if any(u['id'] in existing_ids for u in body):
+                self._set_response(400, {})
+                return
+            USERS_LIST.extend(body)
+            self._set_response(201, body)
 
     def do_PUT(self):
-        self._set_response(418)
+        global USERS_LIST
+
+        try:
+            body = self._pars_body()
+        except Exception:
+            self._set_response(400, {'error': 'not valid request data'})
+            return
+
+        if self.path.startswith('/user/'):
+            try:
+                user_id = int(self.path[len('/user/'):])
+            except ValueError:
+                self._set_response(400, {'error': 'not valid request data'})
+                return
+
+            keys = {'username', 'firstName', 'lastName', 'email', 'password'}
+            if not (isinstance(body, dict) and set(body.keys()) == keys and
+                    all(isinstance(body[k], str) for k in keys)):
+                self._set_response(400, {'error': 'not valid request data'})
+                return
+
+            user_index = next((i for i, u in enumerate(USERS_LIST) if u['id'] == user_id), None)
+            if user_index is None:
+                self._set_response(404, {'error': 'User not found'})
+                return
+
+            USERS_LIST[user_index].update(body)
+            self._set_response(200, USERS_LIST[user_index])
 
     def do_DELETE(self):
-        self._set_response(418)
+        global USERS_LIST
+
+        if self.path.startswith('/user/'):
+            try:
+                user_id = int(self.path[len('/user/'):])
+            except ValueError:
+                self._set_response(404, {'error': 'User not found'})
+                return
+
+            user_index = next((i for i, u in enumerate(USERS_LIST) if u['id'] == user_id), None)
+            if user_index is None:
+                self._set_response(404, {'error': 'User not found'})
+                return
+
+            USERS_LIST.pop(user_index)
+            self._set_response(200, {})
 
 
 def run(server_class=HTTPServer, handler_class=SimpleHTTPRequestHandler, host='localhost', port=8000):
